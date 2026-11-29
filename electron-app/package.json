@@ -1,0 +1,14 @@
+{
+  "name": "editroom-linux",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Linux edition of Editroom",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron --no-sandbox ."
+  },
+  "type": "module",
+  "dependencies": {
+    "electron": "45.5.0"
+  }
+}
