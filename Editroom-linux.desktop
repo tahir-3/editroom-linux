@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Editroom (Linux)
+Comment=Video editing desktop app for Linux
+Exec=/home/tahir/Editroom-linux/electron-app/start-linux.sh
+Icon=/home/tahir/Editroom-linux/electron-app/icon.png
+Terminal=false
+Type=Application
+Categories=Development;VideoEditing;
+StartupNotify=true

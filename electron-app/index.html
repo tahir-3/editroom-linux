@@ -284,7 +284,7 @@ code{
     <label for="outFile">Save MP4 as</label>
     <input id="outFile" type="text" placeholder="export.mp4">
     <button id="exportBtn" class="small">Export H.264/AAC</button>
-    <div class="hint" id="renderHint">Requires a loaded project with at least one V1 video clip. Advanced effects, speed ramps, reversals, fades, and multi-track compositing are reported as errors until the matching Linux renderer is added.</div>
+    <div class="hint" id="renderHint">Requires a loaded project with at least one V1 video clip. Fades and basic color grade are supported. Speed ramps, reversals, LUTs, and multi-track compositing are reported as errors.</div>
   </section>
 </main>
 <script>
@@ -307,9 +307,10 @@ function renderClips() {
     $('clipHint').textContent = 'No V1 video clips to display.';
     return;
   }
-  $('clipHint').textContent = `Showing ${videoClips.length} sequential V1 video clip(s). Multi-track, paste, transitions, speed ramps, reverse, freeze, HDR/Log, captions, AI, and Magic are not supported in this first Linux release.`;
+  $('clipHint').textContent = `Showing ${videoClips.length} sequential V1 video clip(s). Multi-track, paste, transitions, speed ramps, reverse, freeze, HDR/Log, captions, AI, and Magic are not supported in this first Linux release. Fades and basic color grade are supported.`;
   for (const clip of videoClips) {
     const tr = document.createElement('tr');
+    tr.dataset.clipId = clip.id;
     const file = state.project.assets.find(a => a.id === clip.assetID);
     const fileId = state.project.assets.findIndex(a => a.id === clip.assetID);
     tr.innerHTML = `
@@ -326,6 +327,8 @@ function renderClips() {
         <button class="small" data-action="trimHead">Trim head</button>
         <button class="small" data-action="trimTail">Trim tail</button>
         <button class="small" data-action="speed">Speed</button>
+        <button class="small" data-action="fade">Fade</button>
+        <button class="small" data-action="grade">Grade</button>
         <button class="small" data-action="remove">Remove</button>
       </td>`;
     rows.appendChild(tr);
@@ -391,8 +394,7 @@ $('clipRows').onclick = async (event) => {
   const button = event.target.closest('button');
   if (!button) return;
   const row = button.closest('tr');
-  const id = row.querySelector('select#assetSelect').value;
-  const target = row.querySelector('input');
+  const id = row.dataset.clipId;
   const targetInput = button.closest('td').previousElementSibling?.querySelector('input') || row.querySelector('td.speed input');
   if (button.dataset.action === 'split') {
     const value = prompt('Time to split (seconds):', '0');
@@ -416,6 +418,21 @@ $('clipRows').onclick = async (event) => {
     const value = prompt('Speed', '2');
     if (value === null) return;
     const result = await window.editroom.setSpeed(JSON.stringify(state.project), id, Number(value));
+    if (result.ok) apply(result.project);
+    else showError(result.error);
+  } else if (button.dataset.action === 'fade') {
+    const value = prompt('Fade in / fade out in seconds (e.g. "1,1"):', '1,1');
+    if (value === null) return;
+    const [fadeIn, fadeOut] = value.split(',').map(v => Number(v.trim()) || 0);
+    const result = await window.editroom.setFade(JSON.stringify(state.project), id, fadeIn, fadeOut);
+    if (result.ok) apply(result.project);
+    else showError(result.error);
+  } else if (button.dataset.action === 'grade') {
+    const value = prompt('Grade: exposure,contrast,saturation,temperature,tint (e.g. "1,20,30,0,0"):', '0,0,0,0,0');
+    if (value === null) return;
+    const [exposure, contrast, saturation, temperature, tint] = value.split(',').map(v => Number(v.trim()) || 0);
+    const grade = { exposure, contrast, saturation, temperature, tint };
+    const result = await window.editroom.setGrade(JSON.stringify(state.project), id, grade);
     if (result.ok) apply(result.project);
     else showError(result.error);
   } else if (button.dataset.action === 'remove') {

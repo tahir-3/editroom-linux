@@ -182,6 +182,36 @@ export function setClipSpeed(project, id, value) {
   return { ...project, clips };
 }
 
+export function setClipFade(project, id, fadeIn, fadeOut) {
+  const ids = linkedIDs(project, id);
+  const target = project.clips.find((clip) => clip.id === id);
+  const inValue = clampNumber(fadeIn, 0, target.duration);
+  const outValue = clampNumber(fadeOut, 0, target.duration - inValue);
+  const clips = project.clips.map((clip) => {
+    if (!ids.has(clip.id)) return clip;
+    return { ...clip, fadeIn: inValue, fadeOut: outValue };
+  });
+  return { ...project, clips };
+}
+
+export function setClipGrade(project, id, grade) {
+  const target = project.clips.find((clip) => clip.id === id);
+  if (!target) throw new Error('Clip not found.');
+  if (grade && grade.look) {
+    throw new Error('Color LUTs ("look") are not supported by the Linux renderer yet. Basic grade adjustments are.');
+  }
+  const clips = project.clips.map((clip) => clip.id === id
+    ? { ...clip, grade: grade ? { ...grade } : undefined }
+    : clip);
+  return { ...project, clips };
+}
+
+function clampNumber(value, min, max) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error('Value must be a finite number.');
+  return Math.min(max, Math.max(min, number));
+}
+
 export function removeClip(project, id, ripple = false) {
   const ids = linkedIDs(project, id);
   const removed = project.clips.filter((clip) => ids.has(clip.id));

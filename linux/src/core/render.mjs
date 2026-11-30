@@ -37,6 +37,36 @@ function tempoChain(speed) {
   return filters.join(',');
 }
 
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+// Map the original app's five basic ColorGrade adjustments onto ffmpeg filters.
+// exposure (stops) -> eq brightness (scaled), contrast/saturation -> eq multipliers,
+// temperature/tint -> colorbalance midtones. Colour wheels, per-range levels and
+// .cube looks are not applied by this Linux renderer.
+function gradeFilter(grade) {
+  if (!grade || grade.off === true) return '';
+  const parts = [];
+  const exposure = clamp(Number(grade.exposure) || 0, -2, 2);
+  const contrast = clamp(Number(grade.contrast) || 0, -50, 50);
+  const saturation = clamp(Number(grade.saturation) || 0, -100, 100);
+  const brightness = exposure * 0.1;
+  const contrastMul = 1 + contrast / 50 * 0.6;
+  const saturationMul = 1 + saturation / 100;
+  if (brightness !== 0 || contrastMul !== 1 || saturationMul !== 1) {
+    parts.push(`eq=brightness=${seconds(brightness)}:contrast=${seconds(contrastMul)}:saturation=${seconds(saturationMul)}`);
+  }
+  const temperature = clamp(Number(grade.temperature) || 0, -50, 50);
+  const tint = clamp(Number(grade.tint) || 0, -50, 50);
+  const rm = temperature / 50 * 0.12;
+  const gm = -tint / 50 * 0.1;
+  if (rm !== 0 || gm !== 0) {
+    parts.push(`colorbalance=rm=${seconds(rm)}:gm=${seconds(gm)}:bm=${seconds(-rm)}`);
+  }
+  return parts.join(',');
+}
+
 export async function renderProject(project, outputPath, { format = 'mp4' } = {}) {
   const primaryTrack = project.videoTracks[0];
   const unsupportedLayer = project.clips.some((clip) => clip.trackID !== primaryTrack.id
@@ -63,9 +93,11 @@ export async function renderProject(project, outputPath, { format = 'mp4' } = {}
       throw new Error('Gaps and overlapping video clips are not supported by this renderer yet.');
     }
     cursor = clip.start + clip.duration;
-    if (clip.fadeIn || clip.fadeOut || clip.ramp || clip.reversed
-        || clip.freeze || clip.grade || clip.transform || clip.transitionIn) {
+    if (clip.ramp || clip.reversed || clip.freeze || clip.transform || clip.transitionIn) {
       throw new Error('A video clip uses timing or effects that this Linux renderer does not support yet.');
+    }
+    if (clip.grade && clip.grade.look) {
+      throw new Error('Color LUTs ("look") are not supported by the Linux renderer yet. Basic grade adjustments are.');
     }
     const asset = project.assets.find((item) => item.id === clip.assetID);
     if (!asset) throw new Error('A clip references missing media.');
@@ -100,9 +132,8 @@ export async function renderProject(project, outputPath, { format = 'mp4' } = {}
         throw new Error('Gaps and overlapping audio clips are not supported by this renderer yet.');
       }
       cursor = clip.start + clip.duration;
-      if (clip.fadeIn || clip.fadeOut || clip.ramp || clip.reversed
-          || clip.freeze || clip.grade || clip.transform || clip.transitionIn) {
-        throw new Error('Audio fades, speed changes, reverse, and effects are not supported in WAV export yet.');
+      if (clip.ramp || clip.reversed || clip.freeze || clip.transform || clip.transitionIn) {
+        throw new Error('Audio speed changes, reverse, and effects are not supported in WAV export yet.');
       }
       const asset = project.assets.find((item) => item.id === clip.assetID);
       if (!asset) throw new Error('A clip references missing media.');
@@ -137,18 +168,42 @@ export async function renderProject(project, outputPath, { format = 'mp4' } = {}
   const audioFilters = [];
   const filters = [];
   for (const { clip, asset, linked, audioTrack, audible, inputIndex } of videoSegments) {
-    videoFilters.push(`[${inputIndex}:v:0]trim=start=${seconds(clip.sourceStart)}:duration=${seconds(clip.duration * clip.speed)},`
-      + `setpts=(PTS-STARTPTS)/${clip.speed},`
-      + `scale=${project.width}:${project.height}:force_original_aspect_ratio=decrease,`
-      + `pad=${project.width}:${project.height}:(ow-iw)/2:(oh-ih)/2:black,`
-      + `fps=${project.fps},format=yuv420p,setsar=1[v${inputIndex}]`);
+    const parts = [
+      `[${inputIndex}:v:0]trim=start=${seconds(clip.sourceStart)}:duration=${seconds(clip.duration * clip.speed)},`
+      + `setpts=(PTS-STARTPTS)/${clip.speed}`,
+      `scale=${project.width}:${project.height}:force_original_aspect_ratio=decrease`,
+      `pad=${project.width}:${project.height}:(ow-iw)/2:(oh-ih)/2:black`,
+    ];
+    const fadeIn = clamp(Number(clip.fadeIn) || 0, 0, clip.duration);
+    const fadeOut = clamp(Number(clip.fadeOut) || 0, 0, clip.duration);
+    if (fadeIn > 0) {
+      parts.push(`fade=t=in:st=0:d=${seconds(fadeIn)}`);
+    }
+    if (fadeOut > 0) {
+      parts.push(`fade=t=out:st=${seconds(Math.max(0, clip.duration - fadeOut))}:d=${seconds(fadeOut)}`);
+    }
+    const grade = gradeFilter(clip.grade);
+    if (grade) parts.push(grade);
+    parts.push(`fps=${project.fps},format=yuv420p,setsar=1[v${inputIndex}]`);
+    videoFilters.push(parts.join(','));
   }
   for (const { clip, asset, linked, audioTrack, audible, inputIndex } of audioSegments) {
     const gain = linear(audioTrack.gainDB);
-    audioFilters.push(`[${inputIndex}:a:0]atrim=start=${seconds(clip.sourceStart)}:duration=${seconds(clip.duration * clip.speed)},`
-      + `asetpts=PTS-STARTPTS,${tempoChain(clip.speed)},`
-      + `volume=${gain},aresample=48000,`
-      + `aformat=sample_rates=48000:channel_layouts=stereo[a${inputIndex}]`);
+    const parts = [
+      `[${inputIndex}:a:0]atrim=start=${seconds(clip.sourceStart)}:duration=${seconds(clip.duration * clip.speed)},`
+      + `asetpts=PTS-STARTPTS,${tempoChain(clip.speed)}`,
+      `volume=${gain},aresample=48000`,
+    ];
+    const fadeIn = clamp(Number(clip.fadeIn) || 0, 0, clip.duration);
+    const fadeOut = clamp(Number(clip.fadeOut) || 0, 0, clip.duration);
+    if (fadeIn > 0) {
+      parts.push(`afade=t=in:st=0:d=${seconds(fadeIn)}`);
+    }
+    if (fadeOut > 0) {
+      parts.push(`afade=t=out:st=${seconds(Math.max(0, clip.duration - fadeOut))}:d=${seconds(fadeOut)}`);
+    }
+    parts.push(`aformat=sample_rates=48000:channel_layouts=stereo[a${inputIndex}]`);
+    audioFilters.push(parts.join(','));
   }
 
   if (videoFilters.length) {

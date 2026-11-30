@@ -11,5 +11,7 @@ contextBridge.exposeInMainWorld('editroom', {
   trimTail: (projectJson, clipId, time) => ipcRenderer.invoke('timeline:trimTail', projectJson, clipId, time),
   removeClip: (projectJson, clipId, ripple) => ipcRenderer.invoke('timeline:remove', projectJson, clipId, ripple),
   setSpeed: (projectJson, clipId, speed) => ipcRenderer.invoke('timeline:speed', projectJson, clipId, speed),
+  setFade: (projectJson, clipId, fadeIn, fadeOut) => ipcRenderer.invoke('timeline:fade', projectJson, clipId, fadeIn, fadeOut),
+  setGrade: (projectJson, clipId, grade) => ipcRenderer.invoke('timeline:grade', projectJson, clipId, grade),
   exportProject: (projectJson, outputPath) => ipcRenderer.invoke('render:export', projectJson, outputPath),
 });

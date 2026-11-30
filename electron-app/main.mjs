@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
-const coreRoot = path.resolve(__filename, '..', 'linux', 'src', 'core');
+const coreRoot = path.resolve(__filename, '..', '..', 'linux', 'src', 'core');
 
 async function loadCore(module) {
   try {
@@ -215,6 +215,26 @@ ipcMain.handle('timeline:speed', async (event, projectJson, clipId, speed) => {
   try {
     const { setClipSpeed } = await loadCore('timeline.mjs');
     const project = await setClipSpeed(JSON.parse(projectJson), clipId, Number(speed));
+    return { ok: true, project: JSON.stringify(project) };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+ipcMain.handle('timeline:fade', async (event, projectJson, clipId, fadeIn, fadeOut) => {
+  try {
+    const { setClipFade } = await loadCore('timeline.mjs');
+    const project = await setClipFade(JSON.parse(projectJson), clipId, Number(fadeIn), Number(fadeOut));
+    return { ok: true, project: JSON.stringify(project) };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+ipcMain.handle('timeline:grade', async (event, projectJson, clipId, grade) => {
+  try {
+    const { setClipGrade } = await loadCore('timeline.mjs');
+    const project = await setClipGrade(JSON.parse(projectJson), clipId, grade || undefined);
     return { ok: true, project: JSON.stringify(project) };
   } catch (error) {
     return { ok: false, error: error.message };
