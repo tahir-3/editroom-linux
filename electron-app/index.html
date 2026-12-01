@@ -285,6 +285,7 @@ code{
     <input id="outFile" type="text" placeholder="export.mp4">
     <button id="exportBtn" class="small">Export H.264/AAC</button>
     <div class="hint" id="renderHint">Requires a loaded project with at least one V1 video clip. Fades and basic color grade are supported. Speed ramps, reversals, LUTs, and multi-track compositing are reported as errors.</div>
+    <div id="exportStatus" class="status"></div>
   </section>
 </main>
 <script>
@@ -459,11 +460,24 @@ function showError(message) {
 $('exportBtn').onclick = async () => {
   if (!state.project) { alert('Open or create a project first.'); return; }
   const out = $('outFile').value || 'export.mp4';
-  const result = await window.editroom.exportProject(JSON.stringify(state.project), out);
-  if (result.ok) {
-    alert('Export started.\nPath: ' + result.path);
-  } else {
-    showError(result.error);
+  const status = $('exportStatus');
+  const btn = $('exportBtn');
+  status.className = 'status show';
+  status.textContent = 'Starting export…';
+  btn.disabled = true;
+  btn.textContent = 'Exporting…';
+  try {
+    const result = await window.editroom.exportProject(JSON.stringify(state.project), out);
+    if (result.ok) {
+      status.className = 'status show success';
+      status.textContent = 'Export complete. Path: ' + result.path;
+    } else {
+      status.className = 'status show error';
+      status.textContent = result.error;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Export H.264/AAC';
   }
 };
 </script>
